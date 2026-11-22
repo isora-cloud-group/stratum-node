@@ -228,7 +228,8 @@ services:
 
   # --------------------------------------------------------------------------
   # 5. Standalone Development / Staging Application Server
-  # Confined to private app_internal; sole profile allowed to bind 127.0.0.1.
+  # Confined to private app_internal + standalone_local bridge so Docker
+  # publishes 127.0.0.1:${APP_LOCAL_PORT}:3000 while engines remain blind.
   # --------------------------------------------------------------------------
   app-standalone:
     <<: *app_common
@@ -255,6 +256,7 @@ services:
         aliases:
           - node-app
           - app-${APP_PROJECT:-node}
+      standalone_local: {}
     labels:
       <<: *app_labels
       com.stratum-core.scenario: "standalone"
@@ -401,6 +403,13 @@ networks:
     driver: bridge
     internal: true
     enable_ipv6: false
+
+  standalone_local:
+    name: ${APP_STANDALONE_NETWORK:-stratum_${APP_PROJECT:-node}_standalone_local}
+    driver: bridge
+    enable_ipv6: false
+    driver_opts:
+      com.docker.network.bridge.enable_icc: "false"
 
   tenant_network:
     name: ${TENANT_NETWORK:-stratum_${TENANT_ORG:-acme}_internal}
