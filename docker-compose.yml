@@ -22,6 +22,8 @@
 #                             with DNS alias `app-${APP_PROJECT:-node}`.
 #   - unique-org-dedicated  : App bridges stratum_applications + app_internal
 #                             with dedicated PostgreSQL 16 & Valkey 8.1 ACL.
+#   - standalone            : Local dev/staging confined to app_internal with
+#                             loopback-only bind 127.0.0.1:${APP_LOCAL_PORT}:3000.
 #   - Outbound egress       : Disabled by default; attach web service ONLY via
 #                             `-f docker-compose.yml -f docker-compose.outbound.yml`.
 # ============================================================================
@@ -213,7 +215,40 @@ services:
       com.stratum-core.scenario: "unique-org-dedicated"
 
   # --------------------------------------------------------------------------
-  # 5. Dedicated Relational Engine (PostgreSQL 16 — scram-sha-256)
+  # 5. Standalone Development / Staging Application Server
+  # Confined to private app_internal; sole profile allowed to bind 127.0.0.1.
+  # --------------------------------------------------------------------------
+  app-standalone:
+    <<: *app_common
+    container_name: stratum-app-${APP_PROJECT:-node}-standalone
+    profiles:
+      - standalone
+    ports:
+      - "127.0.0.1:${APP_LOCAL_PORT:-3000}:${APP_PORT:-3000}"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      valkey:
+        condition: service_healthy
+    environment:
+      <<: *app_env
+      DB_HOST: postgres
+      DB_PORT: 5432
+      CACHE_HOST: valkey
+      CACHE_PORT: 6379
+      REDIS_HOST: valkey
+      REDIS_PORT: 6379
+    networks:
+      app_internal:
+        aliases:
+          - node-app
+          - app-${APP_PROJECT:-node}
+    labels:
+      <<: *app_labels
+      com.stratum-core.scenario: "standalone"
+
+  # --------------------------------------------------------------------------
+  # 6. Dedicated Relational Engine (PostgreSQL 16 — scram-sha-256)
   # Confined EXCLUSIVELY to app_internal (`internal: true`).
   # --------------------------------------------------------------------------
   postgres:
@@ -280,7 +315,7 @@ services:
       com.stratum-core.role: "relational-engine"
 
   # --------------------------------------------------------------------------
-  # 6. Dedicated In-Memory Cache (Valkey 8.1 ACL — BSD-3-Clause, ADR-0005)
+  # 7. Dedicated In-Memory Cache (Valkey 8.1 ACL — BSD-3-Clause, ADR-0005)
   # Confined EXCLUSIVELY to app_internal (`internal: true`).
   # --------------------------------------------------------------------------
   valkey:
