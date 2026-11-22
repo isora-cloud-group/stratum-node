@@ -2,129 +2,174 @@
 ### Stratum Sovereign Multi-Tenant Architecture — Isolation-by-Design Tooling Suite
 
 > **«Aislamiento por diseño, no por disciplina»**  
-> *(“Isolation by design, not by discipline”)*
->
-> *Stratum es una arquitectura de referencia y un conjunto de herramientas para operar múltiples organizaciones (inquilinos) sobre una misma infraestructura, con aislamiento de red por organización y un plano de control administrativo en línea de comandos. Está diseñada para reducir la dependencia de la disciplina operativa en el aislamiento entre inquilinos, y no constituye garantía de resultado.*
+> *(“Isolation by design, not by discipline”)*  
+>  
+> *Stratum es una arquitectura de referencia y un conjunto de herramientas para operar múltiples organizaciones (inquilinos) sobre una misma infraestructura, con aislamiento mediante namespaces de red del kernel Linux y firewall `DOCKER-USER`. Está diseñada para reducir la dependencia de la disciplina operativa en el aislamiento entre inquilinos, y no constituye garantía de resultado.*
 
-**Componente:** Carga de Trabajo de Aplicación Web y APIs (Node.js 20/22+ LTS — Tier 3)  
-**Versión:** 1.0.0  
+**Componente:** Carga de Trabajo Node.js 22 LTS (Tier 3)  
+**Versión:** 3.0.0  
 **Licencia:** Apache License, Version 2.0 (Apache-2.0)  
-**Titularidad:** Sandra Gabriela Puerto Torres / Isora Cloud Group  
-**Contacto y Soporte:** `contact@isora.com.co` | [https://sandrapuerto.com](https://sandrapuerto.com)
+**Titularidad y Arquitectura:** Sandra Gabriela Puerto Torres (SGPT) / Isora Cloud Group  
+**Ingeniería de IA:** Google Antigravity AI · DeepSeek  
+**Avisos de Terceros:** [THIRD-PARTY-NOTICES.md](../THIRD-PARTY-NOTICES.md)  
+**Contacto y Soporte:** `contact@isora.com.co` | `security@isora.com.co` | [https://stratum.isora.com.co](https://stratum.isora.com.co) | [https://sandrapuerto.com](https://sandrapuerto.com)
 
 ---
 
 ## 📋 Tabla de Contenidos
-1. [Introducción y Rol en la Arquitectura](#1-introducción-y-rol-en-la-arquitectura)
+1. [Introducción y Matriz de los 5 Escenarios](#1-introducción-y-matriz-de-los-5-escenarios)
 2. [Requisitos Previos Indispensables](#2-requisitos-previos-indispensables)
-3. [Paso 1: Aprovisionamiento de Base de Datos con Stratum-CLI](#3-paso-1-aprovisionamiento-de-base-de-datos-con-stratum-cli)
-4. [Paso 2: Configuración del Archivo .env](#4-paso-2-configuración-del-archivo-env)
-5. [Paso 3: Construcción y Despliegue](#5-paso-3-construcción-y-despliegue)
-6. [Paso 4: Publicación de la Ruta L7 en la Isla Organizacional](#6-paso-4-publicación-de-la-ruta-l7-en-la-isla-organizacional)
-7. [Paso 5: Verificación de Salud y Endpoints](#7-paso-5-verificación-de-salud-y-endpoints)
-8. [Adaptación a Otros Frameworks (Express / Fastify / NestJS / Next.js)](#8-adaptación-a-otros-frameworks-express--fastify--nestjs--nextjs)
-9. [Resolución de Problemas Frecuentes (Troubleshooting)](#9-resolución-de-problemas-frecuentes-troubleshooting)
+3. [Paso 1: Configuración del Contrato Uniforme (.env)](#3-paso-1-configuración-del-contrato-uniforme-env)
+4. [Paso 2: Construcción y Despliegue por Perfil](#4-paso-2-construcción-y-despliegue-por-perfil)
+5. [Paso 3: Publicación de Rutas L7 (`multi-org` y `unique-org`)](#5-paso-3-publicación-de-rutas-l7-multi-org-y-unique-org)
+6. [Paso 4: Salida Opcional a Internet (`docker-compose.outbound.yml`)](#6-paso-4-salida-opcional-a-internet-docker-composeoutboundyml)
+7. [Paso 5: Verificación de Salud, Endurecimiento y Valkey 8.1](#7-paso-5-verificación-de-salud-endurecimiento-y-valkey-81)
+8. [Adaptación de Frameworks y Migración desde Redis](#8-adaptación-de-frameworks-y-migración-desde-redis)
+9. [Modelo de Responsabilidad Compartida y Licencias](#9-modelo-de-responsabilidad-compartida-y-licencias)
+10. [Resolución de Problemas Frecuentes (Troubleshooting)](#10-resolución-de-problemas-frecuentes-troubleshooting)
 
 ---
 
-## 1. Introducción y Rol en la Arquitectura
+## 1. Introducción y Matriz de los 5 Escenarios
 
-`stratum-node` implementa el patrón de **Carga de Trabajo Consumidora (Tier 3)** optimizada para aplicaciones y APIs en Node.js (JavaScript / TypeScript).
+`stratum-node` implementa una carga de trabajo Node.js 22 LTS endurecida (`node` UID `1000`, `read_only: true`, `tmpfs /tmp`, `cap_drop: [ALL]`, `pids_limit: 200`, `HEALTHCHECK ... || exit 1`) bajo **cinco perfiles explícitos** en Docker Compose (ningún servicio arranca sin `--profile`):
 
-```
-                  [stratum-org Router (Nginx L7)]
-                                 │
-  ┌──────────────────────────────┴─────────────────────────────┐
-  │ Red Interna: stratum_<org>_internal                        │
-  │                                                            │
-  │  ┌──────────────────────────┐    ┌──────────────────────┐  │
-  │  │ stratum-app-<org>-node   │    │ Redis Soberano       │  │
-  │  │ (Node.js 22 + Tini)      │◄──►│ (Sesiones / PubSub)  │  │
-  │  └─────────────┬────────────┘    └──────────────────────┘  │
-  │                │                                           │
-  │                ▼ Conecta a: stratum-database-nginx:5432    │
-  │  [Enrutado vía Split-Horizon hacia Base de Datos en DMZ]   │
-  └────────────────────────────────────────────────────────────┘
-```
+| Escenario (`--profile`) | Servicio App | Persistencia y Caché | Redes Conectadas |
+| :--- | :--- | :--- | :--- |
+| **`multi-org`** | `app-multi-org` | BD central vía `stratum-database-nginx` + Valkey de `stratum-org` | Solo `tenant_network` (`stratum_${TENANT_ORG}_internal`) |
+| **`multi-org-dedicated`** | `app-multi-org-dedicated` | `postgres:16-alpine` (`scram-sha-256`) + `valkey:8.1-alpine` propios | `tenant_network` + `app_internal` (`internal: true`) |
+| **`unique-org`** | `app-unique-org` | BD central vía `stratum-apps-gatekeeper` (`stratum-database-nginx`); `CACHE_PASSWORD` opcional | Solo `stratum_applications` (alias `app-${APP_PROJECT:-node}`) |
+| **`unique-org-dedicated`** | `app-unique-org-dedicated` | `postgres:16-alpine` + `valkey:8.1-alpine` propios | `stratum_applications` (alias `app-${APP_PROJECT:-node}`) + `app_internal` |
+| **`standalone`** | `app-standalone` | `postgres:16-alpine` + `valkey:8.1-alpine` locales | Solo `app_internal` + `127.0.0.1:${APP_LOCAL_PORT}:3000` |
+
+> **Regla «Zero Public Ports» (ADR-0007):** Ningún perfil productivo publica puertos en `0.0.0.0` ni `::`. Únicamente `--profile standalone` enlaza `127.0.0.1:${APP_LOCAL_PORT:-3000}:${APP_PORT:-3000}` para pruebas locales.
 
 ---
 
 ## 2. Requisitos Previos Indispensables
 
-1. **Stratum-Core Activo:** Capa de datos y DMZ iniciadas.
-2. **Isla Organizacional Desplegada:** Red privada `stratum_${TENANT_ORG}_internal` activa.
-3. **Stratum-CLI Disponible:** Para aprovisionar credenciales deterministas.
+1. **Docker Engine >= 24.0 y Docker Compose >= v2.20** (`docker compose version`).
+2. **Según el escenario:**
+   - **`multi-org` / `multi-org-dedicated`:** `stratum-core` activo (`init-core-networks.sh`, `stratum-firewall.sh apply`, `dmz/`, `database/`) e isla `stratum-org` desplegada (`stratum org create <org>` / `stratum db create <org> node --engine postgres`).
+   - **`unique-org` / `unique-org-dedicated`:** `stratum-core/gateway` activo con `--profile unique-org` (red `stratum_applications` y portero `stratum-apps-gatekeeper`).
+   - **`standalone`:** No requiere `stratum-core` ni `stratum-org`; crea su propia red privada `app_internal` (`internal: true`).
 
 ---
 
-## 3. Paso 1: Aprovisionamiento de Base de Datos con Stratum-CLI
+## 3. Paso 1: Configuración del Contrato Uniforme (`.env`)
 
 ```bash
-stratum db create <TENANT_ORG> node-api --engine postgres
-```
-
----
-
-## 4. Paso 2: Configuración del Archivo .env
-
-```bash
-cp .env.example .env
+cp .env.example .env && chmod 600 .env
 nano .env
 ```
 
-Ajuste `TENANT_ORG`, `DB_PASSWORD` y `REDIS_PASSWORD` con las credenciales generadas.
+Variables clave del contrato uniforme:
+- `APP_PROJECT=node`: genera el alias DNS `app-${APP_PROJECT}` en `stratum_applications` (`unique-org*`) y el nombre de red privada `stratum_${APP_PROJECT}_internal`.
+- `TENANT_ORG=acme`: obligatorio en `multi-org*` (minúsculas `[a-z0-9-]`), opcional en `unique-org*` / `standalone`.
+- `DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USER`, `DB_PASSWORD`, `DB_SSLMODE`: credenciales de PostgreSQL o MongoDB (en `*-dedicated` y `standalone`, Compose fuerza automáticamente `DB_HOST=postgres`).
+- `CACHE_HOST`, `CACHE_PORT`, `CACHE_PASSWORD`: credenciales de Valkey 8.1 (en `*-dedicated` y `standalone`, Compose fuerza `CACHE_HOST=valkey`; en `unique-org`, `CACHE_PASSWORD` es opcional).
+- Imágenes fijadas (cero `:latest`): `NODE_IMAGE_TAG=22-alpine`, `POSTGRES_IMAGE=postgres`, `POSTGRES_VERSION=16-alpine`, `STRATUM_CACHE_IMAGE=valkey/valkey`, `STRATUM_CACHE_VERSION=8.1-alpine`.
 
 ---
 
-## 5. Paso 3: Construcción y Despliegue
-
-### Modo A: Producción Soberana en Stratum (Recomendado)
-En producción, Node.js se conecta automáticamente al Redis soberano provisto por `stratum-org`:
+## 4. Paso 2: Construcción y Despliegue por Perfil
 
 ```bash
-docker compose up -d --build
-```
+# Validar configuración sin levantar contenedores
+docker compose --env-file .env --profile standalone config --quiet
 
-*(Si utiliza una imagen pre-compilada desde un registro CI/CD, defina `NODE_IMAGE=ghcr.io/org/app:v1` en su `.env` y ejecute `docker compose up -d` sin `--build`).*
+# A) Multi-Org Estándar
+docker compose --profile multi-org up -d --build
 
-### Modo B: Staging / Pruebas Locales Autónomas (`--profile standalone`)
-Si desea probar el servicio en su máquina local sin la isla `stratum-org`:
-1. Descomente la sección `ports:` en `docker-compose.yml` (`- "3000:3000"`).
-2. Ejecute con el perfil `standalone` (levanta un Redis local exclusivo):
-```bash
+# B) Multi-Org Dedicado (Postgres 16 + Valkey 8.1 privados en app_internal)
+docker compose --profile multi-org-dedicated up -d --build
+
+# C) Unique-Org Estándar
+docker compose --profile unique-org up -d --build
+
+# D) Unique-Org Dedicado
+docker compose --profile unique-org-dedicated up -d --build
+
+# E) Standalone Local (127.0.0.1:3000)
 docker compose --profile standalone up -d --build
 ```
 
 ---
 
-## 6. Paso 4: Publicación de la Ruta L7 en la Isla Organizacional
+## 5. Paso 3: Publicación de Rutas L7 (`multi-org` y `unique-org`)
+
+### En `multi-org` / `multi-org-dedicated`
+```bash
+stratum route add acme node-api stratum-app-acme-node:3000 --domain api.acme.example.com
+```
+*(En `multi-org-dedicated`, el contenedor web conserva el alias `app-${APP_PROJECT}` y nombre `stratum-app-${TENANT_ORG}-${APP_PROJECT}-dedicated` en `tenant_network`.)*
+
+### En `unique-org` / `unique-org-dedicated`
+En **Nginx Proxy Manager** (`stratum-core/gateway`), apunte el Proxy Host hacia `stratum-apps-gatekeeper:8080` e incluya en **Custom Nginx Configuration**:
+```nginx
+proxy_set_header X-Stratum-Upstream "app-node";
+proxy_set_header X-Stratum-Port "3000";
+```
+*(El valor debe coincidir con `app-${APP_PROJECT}`.)*
+
+---
+
+## 6. Paso 4: Salida Opcional a Internet (`docker-compose.outbound.yml`)
+
+Por defecto las redes `tenant_network`, `stratum_applications` y `app_internal` son `internal: true` (cero salida a internet). Si la aplicación web necesita consumir APIs externas o SMTP autorizado mediante `stratum_outbound` (`enable_icc=false` + firewall `DOCKER-USER` de `stratum-core`):
 
 ```bash
-stratum route add <TENANT_ORG> node-api stratum-app-<TENANT_ORG>-node:3000 --domain api.<TENANT_ORG>.example.com
+docker compose -f docker-compose.yml -f docker-compose.outbound.yml --profile unique-org up -d
+```
+
+> **Invariante estricto:** `docker-compose.outbound.yml` adjunta **únicamente** el servicio web no-standalone (`app-multi-org`, `app-multi-org-dedicated`, `app-unique-org`, `app-unique-org-dedicated`). Los motores `postgres` y `valkey`, así como `app-standalone`, **nunca** se conectan a `stratum_outbound`.
+
+---
+
+## 7. Paso 5: Verificación de Salud, Endurecimiento y Valkey 8.1
+
+```bash
+# 1. Verificar endpoints de diagnóstico (cero dependencias externas en src/index.js)
+docker compose --profile standalone exec app-standalone curl -fsS http://127.0.0.1:3000/health
+docker compose --profile standalone exec app-standalone curl -fsS http://127.0.0.1:3000/ready
+
+# 2. Verificar usuario no-root (UID 1000) y rootfs inmutable (debe fallar con Read-only file system)
+docker compose --profile standalone exec app-standalone id -u
+docker compose --profile standalone exec app-standalone touch /app/test-ro
+
+# 3. Verificar Valkey 8.1 ACL (PING exitoso; CONFIG denegado con NOPERM)
+docker compose --profile standalone exec valkey sh -c 'REDISCLI_AUTH="$VALKEY_PASSWORD" valkey-cli ping'
+docker compose --profile standalone exec valkey sh -c 'REDISCLI_AUTH="$VALKEY_PASSWORD" valkey-cli CONFIG GET maxmemory'
+
+# 4. Verificar PostgreSQL 16 SCRAM-SHA-256
+docker compose --profile standalone exec postgres sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -tAc "SHOW password_encryption;"'
 ```
 
 ---
 
-## 7. Paso 5: Verificación de Salud y Endpoints
+## 8. Adaptación de Frameworks y Migración desde Redis
 
-```bash
-# Probar endpoint interno de salud
-docker compose exec app curl -s http://127.0.0.1:3000/health
-# Salida esperada: {"status":"UP","tenant":"<TENANT_ORG>", ...}
-```
+1. **Frameworks propios (Express / Fastify / NestJS / Next.js):** Coloque su código en `src/`. Si existe `src/package.json` con script `"start"`, el contenedor instala dependencias de producción en el *stage* `builder` (`--ignore-scripts`) y ejecuta `exec npm --prefix /app/src start` bajo `/sbin/tini`.
+2. **Lectura de variables:** Se recomienda consumir el contrato uniforme (`DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USER`, `DB_PASSWORD`, `CACHE_HOST`, `CACHE_PORT`, `CACHE_PASSWORD`). Para aplicaciones existentes, Compose también exporta `DB_DATABASE`, `DB_USERNAME`, `REDIS_HOST`, `REDIS_PORT` y `REDIS_PASSWORD`.
 
----
-
-## 8. Adaptación a Otros Frameworks (Express / Fastify / NestJS / Next.js)
-
-Para utilizar su propio framework en lugar del servidor de referencia:
-1. Reemplace el directorio `src/` con su código fuente.
-2. Actualice `package.json` con sus dependencias y comando `npm run build` si usa TypeScript.
-3. El contenedor ejecutará automáticamente `node src/server.js` o el `main` definido en `package.json`.
+> [!CAUTION]
+> **Drenaje obligatorio de colas antes de migrar de Redis a Valkey 8.1:**  
+> Dado que Valkey se ejecuta sin persistencia en disco (`--save "" --appendonly no`), drene completamente todas las colas y sesiones activas antes de detener un contenedor heredado de Redis e iniciar Valkey 8.1. Toda mención residual a `redis` / `REDIS_*` se usa exclusivamente de forma nominativa para compatibilidad de protocolo RESP2/RESP3 (ver [THIRD-PARTY-NOTICES.md](../THIRD-PARTY-NOTICES.md)).
 
 ---
 
-## 9. Resolución de Problemas Frecuentes (Troubleshooting)
+## 9. Modelo de Responsabilidad Compartida y Licencias
 
-### Error: `ECONNREFUSED` al conectar a la base de datos
-* **Solución:** Asegúrese de que el hostname sea `stratum-database-nginx` y que la isla `stratum-org` tenga activo el proxy L4.
+- **Responsabilidad de Stratum:** Aislamiento entre organizaciones mediante namespaces de red del kernel Linux, reglas `DOCKER-USER`, endurecimiento `read_only: true` + `cap_drop: [ALL]`, ACLs en Valkey 8.1 y SCRAM-SHA-256 en PostgreSQL 16.
+- **Responsabilidad del Operador:** En perfiles estándar (`multi-org` / `unique-org`), las apps comparten `stratum_${TENANT_ORG}_internal` o `stratum_applications`. Use credenciales mínimas por servicio (`<org>_<servicio>`) y el perfil `*-dedicated` para cargas críticas. Revise [THIRD-PARTY-NOTICES.md](../THIRD-PARTY-NOTICES.md) si opera despliegues comerciales gestionados (en especial si conecta a MongoDB `SSPL v1`).
+
+---
+
+## 10. Resolución de Problemas Frecuentes (Troubleshooting)
+
+| Síntoma | Causa Probable | Solución |
+| :--- | :--- | :--- |
+| `network stratum_acme_internal declared as external, but could not be found` | Falta desplegar la isla `stratum-org` o perfil incorrecto | Despliegue `stratum-org` primero, o use `--profile standalone` para pruebas locales sin infraestructura |
+| `valkey` falla al iniciar con `CACHE_PASSWORD must be set` | `CACHE_PASSWORD` vacío en `.env` al usar `*-dedicated` / `standalone` | Defina `CACHE_PASSWORD` en `.env` (solo en `unique-org` estándar es opcional) |
+| Error `EROFS: read-only file system` en app custom | La app intenta escribir fuera de `/tmp` | Escriba archivos temporales/cachés en `/tmp` (único `tmpfs` escribible con `noexec,nosuid,nodev`) |
+| `HEALTHCHECK` marca `unhealthy` | El servidor no responde 2xx en `/health` ni `/` en puerto `APP_PORT` | Verifique logs (`docker compose logs app-standalone`) y que la app escuche en `0.0.0.0:${PORT}` |
