@@ -1,24 +1,25 @@
 # ============================================================================
-# STRATUM-NODE — Hardened Workload Architecture
-# Node.js 20/22+ LTS Enterprise Consumer Workload
+# STRATUM-NODE — Five-Scenario Hardened Workload Architecture
+# Repository: stratum-node (Node.js 22 LTS Enterprise Consumer Workload)
+# Isolation by design, not by discipline.
 # ============================================================================
 #
 # Component ......... node-workload
-# Function .......... Node.js API / Microservice / Web App with sovereign Redis cache
-# Pattern ........... Stratum Sovereign Consumer (Tier 3)
+# Function .......... Node.js API / Microservice / Web App (Tier 3)
+# Pattern ........... Stratum Sovereign Consumer (Multi-Org / Unique-Org)
 # Artifact .......... docker-compose.yml
-# Revision .......... 1.0.0
+# Revision .......... 3.0.0
 # Status ............ Production
 #
 # ----------------------------------------------------------------------------
-# ARCHITECTURAL CONTRACT
+# ARCHITECTURAL CONTRACT (5 EXPLICIT PROFILES — ZERO UNPROFILED SERVICES)
 # ----------------------------------------------------------------------------
-#   - Network Segmentation: Attached exclusively to `stratum_${TENANT_ORG}_internal`.
-#     Zero access to `stratum_dmz`. Ingress is mediated strictly by the Layer 7
-#     Organization Boundary Client (`stratum-org`).
-#   - Relational Persistence: Connects to `stratum-database-nginx` (PostgreSQL/MongoDB).
-#   - Sovereign In-Memory Cache: Dedicated tenant Redis instance for sessions,
-#     queues, and caching, ensuring complete data sovereignty (ADR-0003).
+#   - multi-org             : App connects strictly to tenant_network
+#                             (`stratum_${TENANT_ORG}_internal`).
+#   - unique-org            : App connects strictly to stratum_applications
+#                             with DNS alias `app-${APP_PROJECT:-node}`.
+#   - Outbound egress       : Disabled by default; attach web service ONLY via
+#                             `-f docker-compose.yml -f docker-compose.outbound.yml`.
 # ============================================================================
 
 x-defaults: &defaults
@@ -30,123 +31,123 @@ x-defaults: &defaults
       max-file: "3"
       compress: "true"
 
-name: stratum-app-${TENANT_ORG:-tenant}-node
+x-app-env: &app_env
+  TZ: ${TZ:-UTC}
+  NODE_ENV: ${NODE_ENV:-production}
+  NODE_ENTRYPOINT: ${NODE_ENTRYPOINT:-src/index.js}
+  PORT: ${APP_PORT:-3000}
+  HOST: 0.0.0.0
+  APP_PROJECT: ${APP_PROJECT:-node}
+  TENANT_ORG: ${TENANT_ORG:-acme}
+  DB_CONNECTION: ${DB_CONNECTION:-pgsql}
+  DB_HOST: ${DB_HOST:-stratum-database-nginx}
+  DB_PORT: ${DB_PORT:-5432}
+  DB_NAME: ${DB_NAME:-${TENANT_ORG:-acme}_node}
+  DB_DATABASE: ${DB_NAME:-${TENANT_ORG:-acme}_node}
+  DB_USER: ${DB_USER:-${TENANT_ORG:-acme}_node}
+  DB_USERNAME: ${DB_USER:-${TENANT_ORG:-acme}_node}
+  DB_PASSWORD: ${DB_PASSWORD:?DB_PASSWORD must be set in .env}
+  DB_SSLMODE: ${DB_SSLMODE:-prefer}
+  CACHE_HOST: ${CACHE_HOST:-valkey}
+  CACHE_PORT: ${CACHE_PORT:-6379}
+  CACHE_PASSWORD: ${CACHE_PASSWORD:-}
+  REDIS_HOST: ${CACHE_HOST:-valkey}
+  REDIS_PORT: ${CACHE_PORT:-6379}
+  REDIS_PASSWORD: ${CACHE_PASSWORD:-}
+
+x-app-labels: &app_labels
+  org.opencontainers.image.authors: "Sandra Gabriela Puerto Torres (SGPT) / Isora Cloud Group <contact@isora.com.co>"
+  org.opencontainers.image.vendor: "Isora Cloud Group"
+  com.isora.website: "https://stratum.isora.com.co"
+  com.isora.security: "security@isora.com.co"
+  com.stratum-core.component: "consumer-workload"
+  com.stratum-core.workload: "node-app"
+  com.stratum-core.project: "${APP_PROJECT:-node}"
+  com.stratum-core.organization: "${TENANT_ORG:-acme}"
+  com.stratum-core.revision: "3.0.0"
+  com.stratum-core.slogan: "Isolation by design, not by discipline."
+
+x-app-common: &app_common
+  <<: *defaults
+  build:
+    context: .
+    dockerfile: Dockerfile
+    args:
+      NODE_IMAGE_TAG: ${NODE_IMAGE_TAG:-22-alpine}
+  image: ${NODE_IMAGE:-stratum-node}:${NODE_VERSION:-3.0.0}
+  pull_policy: build
+  init: true
+  environment:
+    <<: *app_env
+  security_opt:
+    - no-new-privileges:true
+  cap_drop:
+    - ALL
+  cap_add:
+    - CHOWN
+    - SETUID
+    - SETGID
+  deploy:
+    resources:
+      limits:
+        cpus: "${NODE_CPU_LIMIT:-2.0}"
+        memory: "${NODE_MEM_LIMIT:-1G}"
+      reservations:
+        memory: "${NODE_MEM_RESERVATION:-128M}"
+
+name: stratum-app-${APP_PROJECT:-node}
 
 services:
 
   # --------------------------------------------------------------------------
-  # 1. Node.js Application Server
+  # 1. Multi-Org Standard Application Server
+  # Connects strictly to the organization island internal network.
   # --------------------------------------------------------------------------
-  app:
-    <<: *defaults
-    build:
-      context: .
-      dockerfile: Dockerfile
-      args:
-        NODE_IMAGE_TAG: ${NODE_IMAGE_TAG:-22-alpine}
-    container_name: stratum-app-${TENANT_ORG:-tenant}-node
-    init: true
-
-    # --- Local Dev / Staging Port Exposure ---
-    # In Stratum production, ingress is mediated by stratum-org boundary.
-    # For standalone localhost testing without stratum-org, uncomment below:
-    # ports:
-    #   - "3000:3000"
-
-    environment:
-      TZ: ${TZ:-America/Bogota}
-      NODE_ENV: ${NODE_ENV:-production}
-      PORT: 3000
-      HOST: 0.0.0.0
-      TENANT_ORG: ${TENANT_ORG:?TENANT_ORG is required in .env}
-
-      # Persistence via Stratum Boundary Proxy (Split-Horizon)
-      DB_HOST: ${DB_HOST:-stratum-database-nginx}
-      DB_PORT: ${DB_PORT:-5432}
-      DB_DATABASE: ${DB_DATABASE:-${TENANT_ORG:-tenant}_db}
-      DB_USERNAME: ${DB_USERNAME:-${TENANT_ORG:-tenant}_user}
-      DB_PASSWORD: ${DB_PASSWORD:?DB_PASSWORD required}
-
-      # Dedicated Sovereign Redis Connection
-      REDIS_HOST: redis
-      REDIS_PORT: 6379
-      REDIS_PASSWORD: ${REDIS_PASSWORD:?REDIS_PASSWORD required}
-
+  app-multi-org:
+    <<: *app_common
+    container_name: stratum-app-${TENANT_ORG:-acme}-${APP_PROJECT:-node}
+    profiles:
+      - multi-org
     networks:
       tenant_network:
         aliases:
           - node-app
           - stratum-app-node
-
-    security_opt:
-      - no-new-privileges:true
-    cap_drop:
-      - ALL
-    cap_add:
-      - CHOWN
-      - SETUID
-      - SETGID
-
-    deploy:
-      resources:
-        limits:
-          cpus: "${NODE_CPU_LIMIT:-2.0}"
-          memory: "${NODE_MEM_LIMIT:-1G}"
-        reservations:
-          memory: "${NODE_MEM_RESERVATION:-128M}"
+          - app-${APP_PROJECT:-node}
+    labels:
+      <<: *app_labels
+      com.stratum-core.scenario: "multi-org"
 
   # --------------------------------------------------------------------------
-  # 2. Sovereign In-Memory Cache (Redis 7 - Dedicated Tenant Instance)
+  # 2. Unique-Org Standard Application Server
+  # Connects strictly to stratum_applications behind stratum-apps-gatekeeper.
+  # CACHE_PASSWORD is optional when no Valkey broker is provisioned.
   # --------------------------------------------------------------------------
-  redis:
-    <<: *defaults
-    image: redis:7-alpine
-    container_name: stratum-app-${TENANT_ORG:-tenant}-node-redis
-
-    command: >
-      redis-server
-      --requirepass ${REDIS_PASSWORD:?REDIS_PASSWORD required}
-      --maxmemory 256mb
-      --maxmemory-policy allkeys-lru
-      --save ""
-      --appendonly no
-      --protected-mode yes
-
-    read_only: true
-    tmpfs:
-      - /tmp:rw,noexec,nosuid,size=32m
-
-    security_opt:
-      - no-new-privileges:true
-    cap_drop:
-      - ALL
-
-    networks:
-      tenant_network:
-        aliases:
-          - redis
-          - node-redis
-
-    healthcheck:
-      test: ["CMD", "redis-cli", "-a", "${REDIS_PASSWORD}", "ping"]
-      interval: 10s
-      timeout: 3s
-      retries: 3
-      start_period: 5s
-
-    deploy:
-      resources:
-        limits:
-          cpus: "1.0"
-          memory: "384M"
-
+  app-unique-org:
+    <<: *app_common
+    container_name: stratum-app-${APP_PROJECT:-node}
     profiles:
-      - standalone
+      - unique-org
+    environment:
+      <<: *app_env
+      CACHE_PASSWORD: ${CACHE_PASSWORD:-}
+      REDIS_PASSWORD: ${CACHE_PASSWORD:-}
+    networks:
+      stratum_applications:
+        aliases:
+          - app-${APP_PROJECT:-node}
+    labels:
+      <<: *app_labels
+      com.stratum-core.scenario: "unique-org"
 
 # ----------------------------------------------------------------------------
-# Networks: Attached strictly to the tenant's isolated island network
+# External Networks (Never declare internal: true on externally owned bridges)
 # ----------------------------------------------------------------------------
 networks:
   tenant_network:
-    name: stratum_${TENANT_ORG:-tenant}_internal
+    name: ${TENANT_NETWORK:-stratum_${TENANT_ORG:-acme}_internal}
+    external: true
+
+  stratum_applications:
+    name: ${STRATUM_APPLICATIONS_NETWORK:-stratum_applications}
     external: true
