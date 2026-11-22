@@ -1,0 +1,42 @@
+# Version control & CI
+.git/
+.gitignore
+.gitattributes
+.github/
+
+# Secrets & environment templates
+.env
+.env.*
+*.key
+*.secret
+*.pem
+
+# Local IDE / audit artifacts & root documentation
+.cursorrules
+AUDITORIA.md
+CHANGELOG.md
+CLAUDE.md
+CODE_OF_CONDUCT.md
+CONTRIBUTING.md
+LICENSE
+README.md
+SECURITY.md
+THIRD-PARTY-NOTICES.md
+renovate.json
+docs/
+tests/
+
+# Compose files
+docker-compose.yml
+docker-compose.*.yml
+
+# Node local artifacts
+node_modules/
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+dist/
+build/
+.next/
+.DS_Store
+Thumbs.db

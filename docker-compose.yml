@@ -41,6 +41,8 @@ x-app-env: &app_env
   TZ: ${TZ:-UTC}
   NODE_ENV: ${NODE_ENV:-production}
   NODE_ENTRYPOINT: ${NODE_ENTRYPOINT:-src/index.js}
+  HOME: /tmp
+  NPM_CONFIG_CACHE: /tmp/.npm
   PORT: ${APP_PORT:-3000}
   HOST: 0.0.0.0
   APP_PROJECT: ${APP_PROJECT:-node}
@@ -82,24 +84,34 @@ x-app-common: &app_common
       NODE_IMAGE_TAG: ${NODE_IMAGE_TAG:-22-alpine}
   image: ${NODE_IMAGE:-stratum-node}:${NODE_VERSION:-3.0.0}
   pull_policy: build
-  init: true
   environment:
     <<: *app_env
+  read_only: true
+  tmpfs:
+    - /tmp:size=64m,mode=1777,nosuid,nodev,noexec
   security_opt:
     - no-new-privileges:true
   cap_drop:
     - ALL
-  cap_add:
-    - CHOWN
-    - SETUID
-    - SETGID
+  pids_limit: ${NODE_PIDS_LIMIT:-200}
+  mem_limit: ${NODE_MEM_LIMIT:-1G}
+  memswap_limit: ${NODE_MEM_LIMIT:-1G}
+  stop_signal: SIGTERM
+  stop_grace_period: 15s
   deploy:
     resources:
       limits:
         cpus: "${NODE_CPU_LIMIT:-2.0}"
         memory: "${NODE_MEM_LIMIT:-1G}"
+        pids: ${NODE_PIDS_LIMIT:-200}
       reservations:
         memory: "${NODE_MEM_RESERVATION:-128M}"
+  healthcheck:
+    test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:${APP_PORT:-3000}/health || exit 1"]
+    interval: 15s
+    timeout: 5s
+    retries: 3
+    start_period: 10s
 
 name: stratum-app-${APP_PROJECT:-node}
 
