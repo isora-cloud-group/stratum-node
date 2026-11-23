@@ -1,20 +1,2 @@
-# .cursorrules — Stratum-Node Rules for AI and IDE
-
-# 1. Architectural Guardrails
-- Every service in `docker-compose.yml` MUST declare an explicit `profiles:` list (`multi-org`, `multi-org-dedicated`, `unique-org`, `unique-org-dedicated`, `standalone`). Never omit `profiles:` or use legacy `all`.
-- Never attach any `stratum-node` service to `stratum_dmz` or `stratum_egress`, and never declare `internal: true` on `external: true` networks.
-- Enforce `internal: true` and `enable_ipv6: false` on `app_internal`; attach dedicated `postgres` and `valkey` exclusively to `app_internal`.
-- `unique-org` and `unique-org-dedicated` web services MUST define alias `app-${APP_PROJECT:-node}` on `stratum_applications`; `app-unique-org` keeps `CACHE_PASSWORD=${CACHE_PASSWORD:-}` optional.
-- `docker-compose.outbound.yml` attaches ONLY non-standalone web services to `stratum_outbound` (`external: true`); never attach `postgres`, `valkey`, or `app-standalone`.
-- Zero Public Ports (ADR-0007): Never bind `0.0.0.0` or `::`; only `app-standalone` binds `127.0.0.1:${APP_LOCAL_PORT:-3000}:${APP_PORT:-3000}`.
-- Keep multi-stage `Dockerfile` (`builder` + `runner`), non-root `USER node` (UID `1000`), `/sbin/tini` with `exec`, and real `HEALTHCHECK ... || exit 1`.
-- Enforce `read_only: true`, `tmpfs /tmp` (`nosuid,nodev,noexec`), `cap_drop: [ALL]`, `no-new-privileges:true`, and `pids_limit: 200` on app containers.
-- Pin all images via `.env.example` (`NODE_IMAGE_TAG=22-alpine`, `POSTGRES_VERSION=16-alpine`, `STRATUM_CACHE_VERSION=8.1-alpine`, zero `:latest`); Valkey 8.1 must run as `user: "999:1000"` with `--aclfile /tmp/users.acl` (`0600`) and `REDISCLI_AUTH` healthcheck.
-- Describe isolation accurately as Linux kernel network namespaces + `DOCKER-USER` (never "physical isolation"), document Shared Responsibility, and keep `THIRD-PARTY-NOTICES.md` current.
-
-# 2. Metadata & Licensing
-- License: Apache License, Version 2.0 (Apache-2.0).
-- Author & Copyright: Sandra Gabriela Puerto Torres (SGPT) / Isora Cloud Group.
-- AI Attribution: Google Antigravity AI · DeepSeek.
-- Canonical URLs: https://stratum.isora.com.co and https://sandrapuerto.com.
-- Motto: "Aislamiento por diseño, no por disciplina".
+# .cursorrules — Stratum-Node
+Read and follow `CLAUDE.md` in the repository root for all architectural, networking, Valkey 8.1 ACL, 1:1 `.env.example` parity, security hardening, and attribution rules (`v3.1.0`, Apache-2.0).

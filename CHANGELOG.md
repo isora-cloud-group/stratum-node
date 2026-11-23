@@ -7,6 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [3.1.0] - 2026-11-22
+
+### Added
+- **Three Exclusive Modes (`delegated`, `isolated`, `test`):** Refactored `docker-compose.yml` and `docker-compose.outbound.yml` around universal `stratum-org` islands, loopback `--profile test` (`127.0.0.1:${APP_LOCAL_PORT:-3000}:3000`), and `stratum.org`/`stratum.mode`/`stratum.role` labels.
+- **Valkey 8.1 ACL Support (`src/index.js` & `valkey`):** Added zero-dependency RESP2 `probeValkey` (`AUTH <user> <password>` + `PING`) in `/ready` reading `CACHE_USER`/`CACHE_PREFIX` (`REDIS_USERNAME`/`REDIS_PREFIX`), updated `valkey` to enforce `user default off`, `user healthcheck -@all +ping` (`VALKEY_HEALTHCHECK_PASSWORD`), and prefix-scoped app ACLs.
+- **Branch Normalization & 1:1 Env Parity:** Updated `.github/workflows/ci.yml` target branch to `[main]` (removing stale `master`), enforced 1:1 `.env.example` <-> Compose parity (`APP_TEST_NETWORK`, `CACHE_USER`, `CACHE_PREFIX`, `VALKEY_HEALTHCHECK_PASSWORD`), and added `AUDITORIA*.md` to `.gitignore`.
+
+### Removed
+- Retired legacy profiles (`multi-org*`, `unique-org*`, `standalone`, `all`), `stratum_applications`, and `STRATUM_APPLICATIONS_NETWORK`.
+
+---
+
 ## [3.0.0] - 2026-11-22
 
 ### Added
