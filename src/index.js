@@ -26,6 +26,9 @@ function getConfig(env = process.env) {
   const dbUser = env.DB_USER || env.DB_USERNAME || `${tenant}_${project}`;
   const cacheHost = env.CACHE_HOST || env.REDIS_HOST || 'valkey';
   const cachePort = Number.parseInt(env.CACHE_PORT || env.REDIS_PORT || '6379', 10) || 6379;
+  const cacheUser = env.CACHE_USER || env.REDIS_USERNAME || `${tenant}_${project}`;
+  const cachePrefix = env.CACHE_PREFIX || env.REDIS_PREFIX || `${tenant}_${project}:`;
+  const cachePassword = env.CACHE_PASSWORD || env.REDIS_PASSWORD || '';
   const dbPort = Number.parseInt(env.DB_PORT || '5432', 10) || 5432;
   const port = Number.parseInt(env.PORT || env.APP_PORT || '3000', 10) || 3000;
 
@@ -48,7 +51,10 @@ function getConfig(env = process.env) {
       engine: 'valkey',
       host: cacheHost,
       port: cachePort,
-      configured: Boolean(env.CACHE_PASSWORD || env.REDIS_PASSWORD),
+      user: cacheUser,
+      prefix: cachePrefix,
+      password: cachePassword,
+      configured: Boolean(cachePassword),
     },
   };
 }
@@ -76,6 +82,62 @@ function probeTcp(host, port, timeoutMs = 400) {
 
     socket.setTimeout(timeoutMs);
     socket.on('connect', () => finish('CONNECTED'));
+    socket.on('timeout', () => finish('UNREACHABLE'));
+    socket.on('error', () => finish('UNREACHABLE'));
+  });
+}
+
+function encodeRespArray(args) {
+  const parts = [`*${args.length}\r\n`];
+  for (const arg of args) {
+    const str = String(arg);
+    parts.push(`$${Buffer.byteLength(str)}\r\n${str}\r\n`);
+  }
+  return parts.join('');
+}
+
+/**
+ * Verifies Valkey ACL AUTH (username + password) and PING over raw RESP2.
+ */
+function probeValkey(host, port, user, password, timeoutMs = 600) {
+  return new Promise((resolve) => {
+    if (!host || !port || !password) {
+      resolve('STANDBY');
+      return;
+    }
+
+    const socket = net.createConnection({ host, port });
+    let settled = false;
+    let buf = '';
+
+    const finish = (state) => {
+      if (!settled) {
+        settled = true;
+        socket.destroy();
+        resolve(state);
+      }
+    };
+
+    socket.setTimeout(timeoutMs);
+    socket.on('connect', () => {
+      const authArgs = user ? ['AUTH', user, password] : ['AUTH', password];
+      socket.write(encodeRespArray(authArgs) + encodeRespArray(['PING']));
+    });
+    socket.on('data', (chunk) => {
+      buf += chunk.toString('utf8');
+      if (buf.startsWith('-')) {
+        finish('UNREACHABLE');
+        return;
+      }
+      const lines = buf.split('\r\n');
+      if (lines.length >= 3) {
+        if (lines[0].startsWith('+OK') && lines[1].startsWith('+PONG')) {
+          finish('CONNECTED');
+        } else {
+          finish('UNREACHABLE');
+        }
+      }
+    });
     socket.on('timeout', () => finish('UNREACHABLE'));
     socket.on('error', () => finish('UNREACHABLE'));
   });
@@ -124,6 +186,8 @@ function createAppServer(env = process.env) {
           engine: cfg.cache.engine,
           host: cfg.cache.host,
           port: cfg.cache.port,
+          user: cfg.cache.user,
+          prefix: cfg.cache.prefix,
           configured: cfg.cache.configured,
         },
       });
@@ -136,7 +200,7 @@ function createAppServer(env = process.env) {
           ? probeTcp(cfg.persistence.host, cfg.persistence.port)
           : Promise.resolve('STANDBY'),
         cfg.cache.configured
-          ? probeTcp(cfg.cache.host, cfg.cache.port)
+          ? probeValkey(cfg.cache.host, cfg.cache.port, cfg.cache.user, cfg.cache.password)
           : Promise.resolve('STANDBY'),
       ]);
 
@@ -158,6 +222,8 @@ function createAppServer(env = process.env) {
             engine: cfg.cache.engine,
             host: cfg.cache.host,
             port: cfg.cache.port,
+            user: cfg.cache.user,
+            prefix: cfg.cache.prefix,
           },
         },
       });
@@ -169,7 +235,7 @@ function createAppServer(env = process.env) {
         service: 'stratum-node',
         workload: 'node-app',
         pattern: 'Stratum Sovereign Consumer (Tier 3)',
-        revision: '3.0.0',
+        revision: '3.1.0',
         status: 'OPERATIONAL',
         tenant: cfg.tenant,
         project: cfg.project,
@@ -187,6 +253,8 @@ function createAppServer(env = process.env) {
           engine: cfg.cache.engine,
           host: cfg.cache.host,
           port: cfg.cache.port,
+          user: cfg.cache.user,
+          prefix: cfg.cache.prefix,
         },
       });
       return;
@@ -224,4 +292,5 @@ module.exports = {
   createAppServer,
   getConfig,
   probeTcp,
+  probeValkey,
 };

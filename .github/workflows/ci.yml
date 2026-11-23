@@ -2,9 +2,9 @@ name: Continuous Integration & Security Verification
 
 on:
   push:
-    branches: [main, master]
+    branches: [main]
   pull_request:
-    branches: [main, master]
+    branches: [main]
   workflow_dispatch:
 
 concurrency:
@@ -14,7 +14,7 @@ concurrency:
 jobs:
 
   # --------------------------------------------------------------------------
-  # 1. Workflow, Dockerfile Linting & Secret Scanning
+  # 1. Workflow Linting, Dockerfile Linting & Secret Scanning
   # --------------------------------------------------------------------------
   lint-and-secrets:
     name: Workflow, Dockerfile & Secret Audit
@@ -38,23 +38,20 @@ jobs:
           docker run --rm -v "$PWD:/repo:ro" zricethezav/gitleaks:v8.24.2 detect --source=/repo --verbose --no-banner
 
   # --------------------------------------------------------------------------
-  # 2. Five-Scenario & Outbound Compose Matrix Validation
+  # 2. Three-Mode & Outbound Compose Matrix Validation
   # --------------------------------------------------------------------------
   validate-compose:
-    name: Compose Matrix (${{ matrix.profile }})
+    name: Compose Matrix (${{ matrix.mode }})
     runs-on: ${{ vars.CI_RUNNER || 'ubuntu-latest' }}
     strategy:
       fail-fast: false
       matrix:
-        profile:
-          - multi-org
-          - multi-org-dedicated
-          - unique-org
-          - unique-org-dedicated
-          - standalone
-          - outbound
+        mode:
+          - delegated
+          - isolated
+          - test
     env:
-      TARGET_PROFILE: ${{ matrix.profile }}
+      TARGET_MODE: ${{ matrix.mode }}
     steps:
       - name: Checkout Source Code
         uses: actions/checkout@v4
@@ -62,9 +59,9 @@ jobs:
       - name: Validate Compose Profile Configuration
         run: |
           cp .env.example .env.ci
-          docker compose --env-file .env.ci --profile "$TARGET_PROFILE" config --quiet
-          if [ "$TARGET_PROFILE" != "standalone" ] && [ "$TARGET_PROFILE" != "outbound" ]; then
-            docker compose --env-file .env.ci -f docker-compose.yml -f docker-compose.outbound.yml --profile "$TARGET_PROFILE" config --quiet
+          docker compose --env-file .env.ci --profile "$TARGET_MODE" config --quiet
+          if [ "$TARGET_MODE" != "test" ]; then
+            docker compose --env-file .env.ci -f docker-compose.yml -f docker-compose.outbound.yml --profile "$TARGET_MODE" config --quiet
           fi
           rm -f .env.ci
 
@@ -84,16 +81,16 @@ jobs:
             echo "Error: Services found without explicit 'profiles:' attribute: $UNPROFILED"
             exit 1
           fi
-          if grep -qE '^\s*-\s*all\s*$' docker-compose.yml; then
-            echo "Error: Legacy profile 'all' must not exist in docker-compose.yml!"
+          if grep -qE '^\s*-\s*(all|multi-org|multi-org-dedicated|unique-org|unique-org-dedicated|standalone)\s*$' docker-compose.yml; then
+            echo "Error: Retired legacy profile found in docker-compose.yml!"
             exit 1
           fi
 
-      - name: Verify DB_PASSWORD Enforcement & Optional unique-org CACHE_PASSWORD
+      - name: Verify Mode-Specific Variable Enforcement
         run: |
           cp .env.example .env.ci
           sed -i 's/^DB_PASSWORD=.*/DB_PASSWORD=/' .env.ci
-          if docker compose --env-file .env.ci --profile multi-org config >/dev/null 2>&1; then
+          if docker compose --env-file .env.ci --profile delegated config >/dev/null 2>&1; then
             echo "Error: Compose succeeded when DB_PASSWORD was empty!"
             rm -f .env.ci
             exit 1
@@ -101,19 +98,32 @@ jobs:
 
           cp .env.example .env.ci
           sed -i 's/^CACHE_PASSWORD=.*/CACHE_PASSWORD=/' .env.ci
-          docker compose --env-file .env.ci --profile unique-org config --quiet
+          if docker compose --env-file .env.ci --profile delegated config >/dev/null 2>&1; then
+            echo "Error: delegated succeeded when CACHE_PASSWORD was empty!"
+            rm -f .env.ci
+            exit 1
+          fi
+
+          cp .env.example .env.ci
+          sed -i 's/^VALKEY_HEALTHCHECK_PASSWORD=.*/VALKEY_HEALTHCHECK_PASSWORD=/' .env.ci
+          docker compose --env-file .env.ci --profile delegated config --quiet
+          if docker compose --env-file .env.ci --profile isolated config >/dev/null 2>&1; then
+            echo "Error: isolated succeeded when VALKEY_HEALTHCHECK_PASSWORD was empty!"
+            rm -f .env.ci
+            exit 1
+          fi
           rm -f .env.ci
 
       - name: Verify Internal Networks & Outbound Separation
         run: |
           cp .env.example .env.ci
-          RENDERED_DED=$(docker compose --env-file .env.ci --profile multi-org-dedicated config)
-          echo "$RENDERED_DED" | grep -q 'internal: true' || {
+          RENDERED_ISO=$(docker compose --env-file .env.ci --profile isolated config)
+          echo "$RENDERED_ISO" | grep -q 'internal: true' || {
             echo "Error: app_internal network missing internal: true!"
             rm -f .env.ci
             exit 1
           }
-          RENDERED_OUT=$(docker compose --env-file .env.ci -f docker-compose.yml -f docker-compose.outbound.yml --profile unique-org-dedicated config)
+          RENDERED_OUT=$(docker compose --env-file .env.ci -f docker-compose.yml -f docker-compose.outbound.yml --profile isolated config)
           POSTGRES_BLOCK=$(echo "$RENDERED_OUT" | awk '/^  postgres:/{flag=1;next}/^(  )?[a-z0-9_-]+:/{flag=0}flag')
           if echo "$POSTGRES_BLOCK" | grep -q 'stratum_outbound'; then
             echo "Error: postgres must NEVER attach to stratum_outbound!"
@@ -146,7 +156,7 @@ jobs:
       - name: Check JS Syntax & Run Built-In Test Suite
         run: |
           node --check src/index.js
-          node --test tests/
+          node --test tests/index.test.js
 
   # --------------------------------------------------------------------------
   # 4. Security, Hardening & Vulnerability Audit
@@ -172,10 +182,10 @@ jobs:
             exit 1
           fi
           cp .env.example .env.ci
-          for p in multi-org multi-org-dedicated unique-org unique-org-dedicated; do
+          for p in delegated isolated; do
             RENDERED=$(docker compose --env-file .env.ci --profile "$p" config)
             if echo "$RENDERED" | grep -qE '^\s*ports:'; then
-              echo "Error: Host ports published in non-standalone profile '$p'!"
+              echo "Error: Host ports published in production mode '$p'!"
               rm -f .env.ci
               exit 1
             fi
@@ -194,17 +204,17 @@ jobs:
       - name: Verify Pinned Images (Zero :latest) & Per-Service Hardening
         run: |
           cp .env.example .env.ci
-          for p in multi-org multi-org-dedicated unique-org unique-org-dedicated standalone; do
+          for p in delegated isolated test; do
             RENDERED=$(docker compose --env-file .env.ci --profile "$p" config)
             if echo "$RENDERED" | grep -E '^\s*image:.*:latest(\s|$)'; then
-              echo "Error: Disallowed ':latest' tag detected in profile '$p'!"
+              echo "Error: Disallowed ':latest' tag detected in mode '$p'!"
               rm -f .env.ci
               exit 1
             fi
           done
-          RENDERED_STD=$(docker compose --env-file .env.ci --profile standalone config)
-          for svc in app-standalone postgres valkey; do
-            BLOCK=$(echo "$RENDERED_STD" | awk "/^  ${svc}:/{flag=1;next}/^(  )?[a-z0-9_-]+:/{flag=0}flag")
+          RENDERED_TEST=$(docker compose --env-file .env.ci --profile test config)
+          for svc in app-test postgres valkey; do
+            BLOCK=$(echo "$RENDERED_TEST" | awk "/^  ${svc}:/{flag=1;next}/^(  )?[a-z0-9_-]+:/{flag=0}flag")
             echo "$BLOCK" | grep -q 'read_only: true' || { echo "Error: ${svc} missing read_only: true"; rm -f .env.ci; exit 1; }
             echo "$BLOCK" | grep -q 'no-new-privileges:true' || { echo "Error: ${svc} missing no-new-privileges:true"; rm -f .env.ci; exit 1; }
             echo "$BLOCK" | grep -q -- '- ALL' || { echo "Error: ${svc} missing cap_drop: [ALL]"; rm -f .env.ci; exit 1; }
@@ -222,7 +232,7 @@ jobs:
   # 5. Live Docker Build, Hardening & Runtime Smoke Test
   # --------------------------------------------------------------------------
   docker-smoke-test:
-    name: Build, Standalone Runtime & Health Smoke Test
+    name: Build, Test-Mode Runtime & Health Smoke Test
     runs-on: ${{ vars.CI_RUNNER || 'ubuntu-latest' }}
     needs: [lint-and-secrets, validate-compose, validate-compose-contracts, node-unit-tests, security-audit]
     env:
@@ -237,26 +247,26 @@ jobs:
       - name: Build Stratum-Node Image & Scan with Trivy
         run: |
           cp .env.example .env.ci
-          docker compose --env-file .env.ci build app-standalone
-          docker run --rm -v /var/run/docker.sock:/var/run/docker.sock aquasec/trivy:0.58.2 image --exit-code 0 --severity HIGH,CRITICAL --no-progress stratum-node:3.0.0
+          docker compose --env-file .env.ci --profile test build app-test
+          docker run --rm -v /var/run/docker.sock:/var/run/docker.sock aquasec/trivy:0.58.2 image --exit-code 0 --severity HIGH,CRITICAL --no-progress stratum-node:3.1.0
 
-      - name: Boot Isolated Standalone Stack (App + Postgres 16 + Valkey 8.1)
+      - name: Boot Isolated Test Stack (App + Postgres 16 + Valkey 8.1)
         run: |
-          docker compose --env-file .env.ci -p "$SMOKE_PROJECT" --profile standalone up -d
+          docker compose --env-file .env.ci -p "$SMOKE_PROJECT" --profile test up -d
 
-      - name: Wait for All Standalone Services to Become Healthy
+      - name: Wait for All Test-Mode Services to Become Healthy
         run: |
           for i in $(seq 1 40); do
-            APP_H=$(docker inspect --format='{{json .State.Health.Status}}' stratum-app-node-standalone 2>/dev/null || echo '"unknown"')
-            PG_H=$(docker inspect --format='{{json .State.Health.Status}}' stratum-app-node-postgres 2>/dev/null || echo '"unknown"')
-            VK_H=$(docker inspect --format='{{json .State.Health.Status}}' stratum-app-node-valkey 2>/dev/null || echo '"unknown"')
+            APP_H=$(docker inspect --format='{{json .State.Health.Status}}' stratum-app-acme-node-test 2>/dev/null || echo '"unknown"')
+            PG_H=$(docker inspect --format='{{json .State.Health.Status}}' stratum-app-acme-node-postgres 2>/dev/null || echo '"unknown"')
+            VK_H=$(docker inspect --format='{{json .State.Health.Status}}' stratum-app-acme-node-valkey 2>/dev/null || echo '"unknown"')
             if [ "$APP_H" = '"healthy"' ] && [ "$PG_H" = '"healthy"' ] && [ "$VK_H" = '"healthy"' ]; then
-              echo "All standalone containers are healthy!"
+              echo "All test-mode containers are healthy!"
               break
             fi
             if [ "$i" -eq 40 ]; then
               echo "Timeout waiting for healthy state ($APP_H / $PG_H / $VK_H)"
-              docker compose --env-file .env.ci -p "$SMOKE_PROJECT" --profile standalone logs
+              docker compose --env-file .env.ci -p "$SMOKE_PROJECT" --profile test logs
               exit 1
             fi
             sleep 2
@@ -264,32 +274,35 @@ jobs:
 
       - name: Verify /health, /, Non-Root Read-Only Rootfs, Postgres SCRAM & Valkey ACLs
         run: |
-          # 1. Endpoints over loopback binding and internal container
           HEALTH_OUT=$(curl -fsS http://127.0.0.1:3000/health)
           echo "$HEALTH_OUT" | grep -q '"status":"UP"'
           ROOT_OUT=$(curl -fsS http://127.0.0.1:3000/)
-          echo "$ROOT_OUT" | grep -q '"service":"stratum-node"'
-          docker exec stratum-app-node-standalone curl -fsS http://127.0.0.1:3000/ready | grep -q '"status":"CONNECTED"'
+          echo "$ROOT_OUT" | grep -q '"revision":"3.1.0"'
+          docker exec stratum-app-acme-node-test curl -fsS http://127.0.0.1:3000/ready | grep -q '"status":"CONNECTED"'
 
-          # 2. Non-root UID 1000 & read_only rootfs enforcement
-          [ "$(docker exec stratum-app-node-standalone id -u)" = "1000" ]
-          if docker exec stratum-app-node-standalone touch /app/should-fail 2>/dev/null; then
+          # Non-root UID 1000 & read_only rootfs enforcement
+          [ "$(docker exec stratum-app-acme-node-test id -u)" = "1000" ]
+          if docker exec stratum-app-acme-node-test touch /app/should-fail 2>/dev/null; then
             echo "Error: Rootfs is unexpectedly writable!"
             exit 1
           fi
 
-          # 3. Valkey 8.1 ping & ACL command blocks
-          PONG=$(docker exec stratum-app-node-valkey sh -c 'REDISCLI_AUTH="$VALKEY_PASSWORD" valkey-cli ping')
+          # Valkey 8.1 ACLs: default off, healthcheck -@all +ping, prefix-scoped app user
+          DEF=$(docker exec stratum-app-acme-node-valkey valkey-cli ping 2>&1 || true)
+          echo "$DEF" | grep -qiE 'NOAUTH|NOPERM|WRONGPASS|disabled'
+          PONG=$(docker exec stratum-app-acme-node-valkey sh -c 'REDISCLI_AUTH="$VALKEY_HEALTHCHECK_PASSWORD" valkey-cli --user healthcheck --no-auth-warning ping')
           [ "$PONG" = "PONG" ]
-          CFG=$(docker exec stratum-app-node-valkey sh -c 'REDISCLI_AUTH="$VALKEY_PASSWORD" valkey-cli CONFIG GET maxmemory' 2>&1 || true)
+          CFG=$(docker exec stratum-app-acme-node-valkey sh -c 'REDISCLI_AUTH="$VALKEY_APP_PASSWORD" valkey-cli --user "$VALKEY_APP_USER" --no-auth-warning CONFIG GET maxmemory' 2>&1 || true)
           echo "$CFG" | grep -qiE 'NOPERM|no permissions'
+          CROSS=$(docker exec stratum-app-acme-node-valkey sh -c 'REDISCLI_AUTH="$VALKEY_APP_PASSWORD" valkey-cli --user "$VALKEY_APP_USER" --no-auth-warning SET other:bad x' 2>&1 || true)
+          echo "$CROSS" | grep -qiE 'NOPERM|no permissions'
 
-          # 4. PostgreSQL scram-sha-256 verification
-          ENC=$(docker exec stratum-app-node-postgres sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -tAc "SHOW password_encryption;"')
+          # PostgreSQL scram-sha-256 verification
+          ENC=$(docker exec stratum-app-acme-node-postgres sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -tAc "SHOW password_encryption;"')
           [ "$ENC" = "scram-sha-256" ]
 
       - name: Tear Down Isolated Smoke Stack
         if: always()
         run: |
-          docker compose --env-file .env.ci -p "$SMOKE_PROJECT" --profile standalone down -v || true
+          docker compose --env-file .env.ci -p "$SMOKE_PROJECT" --profile test down -v || true
           rm -f .env.ci

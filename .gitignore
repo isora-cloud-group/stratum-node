@@ -19,3 +19,6 @@ build/
 # Operating system
 .DS_Store
 Thumbs.db
+
+# Local security audit drafts
+AUDITORIA*.md

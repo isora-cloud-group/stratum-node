@@ -1,6 +1,6 @@
 # ==============================================================================
 # STRATUM-NODE — Multi-Stage Agnostic Workload Container Builder
-# Hardened for Stratum Sovereign Multi-Tenant & Unique-Org Architecture
+# Hardened for Stratum Sovereign Multi-Tenant Architecture (v3.1.0)
 # ==============================================================================
 # Stratum provides the container runtime, process reaping, and network boundary.
 # Application code and dependencies are placed into src/ by the developer or CI.
