@@ -85,8 +85,8 @@ docker compose -f docker-compose.yml -f docker-compose.outbound.yml --profile de
 
 ## 5. Authorship, Attribution & License
 
-* **Author, Architect & Copyright:** Sandra Gabriela Puerto Torres (SGPT) — [https://sandrapuerto.com](https://sandrapuerto.com)
+* **Architect & Designer:** Sandra Gabriela Puerto Torres (SGPT) *(not the code creator)* — [https://sandrapuerto.com](https://sandrapuerto.com)
 * **Distributor & Brand:** Isora Cloud Group — [https://stratum.isora.com.co](https://stratum.isora.com.co)
-* **AI Engineering Support:** **Google Antigravity AI** · **DeepSeek**
+* **Code Generation & AI Engineering:** **Google Antigravity AI** · **DeepSeek** *(initial v1 code generation)*
 * **Contacts:** [contact@isora.com.co](mailto:contact@isora.com.co) · [security@isora.com.co](mailto:security@isora.com.co) · [legal@isora.com.co](mailto:legal@isora.com.co)
 * **License:** Apache License, Version 2.0 ([Apache-2.0](LICENSE))
