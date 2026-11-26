@@ -8,7 +8,7 @@
 > 📖 **[Manual de Operación y Despliegue Paso a Paso](docs/MANUAL_DE_USO.md)** · 📜 **[Third-Party Notices (Valkey / PostgreSQL / Licenses)](THIRD-PARTY-NOTICES.md)**
 
 [![Platform](https://img.shields.io/badge/Platform-Stratum%20v3.1-4f46e5?style=for-the-badge&logo=docker&logoColor=white)](#1-overview)
-[![Author](https://img.shields.io/badge/Copyright%20%26%20Architect-Sandra%20Gabriela%20Puerto%20Torres%20(SGPT)-f59e0b?style=for-the-badge&logo=shield&logoColor=white)](https://sandrapuerto.com)
+[![Architect & Designer](https://img.shields.io/badge/Architect%20%26%20Designer-Sandra%20Gabriela%20Puerto%20Torres%20(SGPT)-f59e0b?style=for-the-badge&logo=shield&logoColor=white)](https://www.linkedin.com/in/sandra-puerto/)
 [![Distributor](https://img.shields.io/badge/Distributor-Isora%20Cloud%20Group-0ea5e9?style=for-the-badge&logo=cloud&logoColor=white)](https://stratum.isora.com.co)
 [![Node](https://img.shields.io/badge/Node.js-22%20LTS%20Alpine-339933?style=for-the-badge&logo=nodedotjs&logoColor=white)](https://nodejs.org/)
 [![Cache](https://img.shields.io/badge/Cache-Valkey%208.1%20ACL%20(BSD--3)-dc2626?style=for-the-badge&logo=linux&logoColor=white)](#2-three-deployment-modes)
@@ -83,7 +83,7 @@ docker compose -f docker-compose.yml -f docker-compose.outbound.yml --profile de
 
 ---
 
-## 5. Authorship, Attribution & License
+## 5. Architecture, Attribution & License
 
 * **Architect & Designer:** Sandra Gabriela Puerto Torres (SGPT) *(not the code creator)* — [https://sandrapuerto.com](https://sandrapuerto.com)
 * **Distributor & Brand:** Isora Cloud Group — [https://stratum.isora.com.co](https://stratum.isora.com.co)
